@@ -1,0 +1,4 @@
+.env
+storage/*.sqlite*
+public/media/2*
+.git

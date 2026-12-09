@@ -1,0 +1,8 @@
+# For shared hosting where the web root is this folder instead of public/.
+Options -Indexes
+RewriteEngine On
+RewriteRule ^(src|storage)(/|$) - [F,L]
+RewriteRule ^\.env - [F,L]
+RewriteRule ^(README\.md|router\.php|\.env\.example)$ - [F,L]
+RewriteCond %{REQUEST_URI} !^/public/
+RewriteRule ^(.*)$ public/$1 [L]

@@ -1,0 +1,23 @@
+services:
+  - type: web
+    name: vidora-ai
+    runtime: docker
+    plan: free
+    healthCheckPath: /
+    envVars:
+      - key: DATABASE_URL
+        sync: false
+      - key: FAL_KEY
+        sync: false
+      - key: ADMIN_EMAILS
+        sync: false
+      - key: APP_NAME
+        value: Vidora AI
+      - key: APP_TIMEZONE
+        value: America/Los_Angeles
+      - key: DAILY_FREE_CREDITS
+        value: "150"
+      - key: FAL_MOCK
+        value: "0"
+      - key: SAVE_MEDIA
+        value: "0"
