@@ -1,0 +1,43 @@
+<?php
+declare(strict_types=1);
+
+function logo_svg(int $s = 30): string {
+    return '<svg width="' . $s . '" height="' . $s . '" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="9" fill="#14110f"/><path d="M9 10l7 13 7-13" fill="none" stroke="#ff6a3d" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/><circle cx="16" cy="9" r="2" fill="#fff"/></svg>';
+}
+function page_head(string $title, string $bodyClass = ''): void {
+    $u = current_user(); ?>
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title><?= e($title) ?> · <?= e(APP_NAME) ?></title>
+<meta name="description" content="<?= e(APP_NAME) ?> turns a prompt, a photo or a script into video, images, voiceover and music with the best AI models in one place.">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700;12..96,800&family=Figtree:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/assets/app.css?v=1">
+<meta name="csrf" content="<?= e(csrf_token()) ?>">
+</head>
+<body class="<?= e($bodyClass) ?>">
+<?php }
+function site_nav(): void { $u = current_user(); ?>
+<header class="nav">
+  <a class="brand" href="/"><?= logo_svg() ?><span><?= e(APP_NAME) ?></span></a>
+  <nav class="nav-links" aria-label="Main">
+    <a href="/#features">Features</a><a href="/#models">Models</a><a href="/#use-cases">Use cases</a><a href="/#pricing">Pricing</a><a href="/#faq">FAQ</a>
+  </nav>
+  <div class="nav-cta">
+    <?php if ($u): ?>
+      <?php if (is_admin($u)): ?><a class="btn btn-ghost" href="/admin.php">Admin</a><?php endif; ?>
+      <a class="btn btn-dark" href="/app.php">Open studio</a>
+    <?php else: ?>
+      <a class="btn btn-ghost" href="/login.php">Log in</a><a class="btn btn-dark" href="/signup.php">Start free</a>
+    <?php endif; ?>
+  </div>
+</header>
+<?php }
+function page_foot(array $scripts = []): void { ?>
+<?php foreach ($scripts as $s): ?><script src="<?= e($s) ?>"></script><?php endforeach; ?>
+</body></html>
+<?php }
+function flash_box(): void { if ($f = flash()): ?><div class="flash flash-<?= e($f['k']) ?>" role="status"><?= e($f['m']) ?></div><?php endif; }
