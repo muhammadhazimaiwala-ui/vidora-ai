@@ -7,6 +7,7 @@ ENV APACHE_DOCUMENT_ROOT=/var/www/html/public
 RUN sed -ri 's!/var/www/html!${APACHE_DOCUMENT_ROOT}!g' /etc/apache2/sites-available/*.conf /etc/apache2/apache2.conf \
  && printf 'PassEnv DATABASE_URL FAL_KEY FAL_MOCK ADMIN_EMAILS APP_NAME APP_URL APP_TIMEZONE APP_DEBUG DAILY_FREE_CREDITS SAVE_MEDIA DB_DSN DB_USER DB_PASS DB_SSLMODE\n' > /etc/apache2/conf-enabled/vidora-env.conf
 COPY . /var/www/html
-RUN mkdir -p /var/www/html/storage /var/www/html/public/media && chown -R www-data:www-data /var/www/html/storage /var/www/html/public/media
+# The top-level .htaccess is only for shared hosting; here the web root is already public/, so it would break routing.
+RUN rm -f /var/www/html/.htaccess && mkdir -p /var/www/html/storage /var/www/html/public/media && chown -R www-data:www-data /var/www/html/storage /var/www/html/public/media
 EXPOSE 10000
 CMD ["sh", "-c", "sed -i \"s/^Listen .*/Listen ${PORT:-10000}/\" /etc/apache2/ports.conf && sed -i \"s/<VirtualHost \\*:[0-9]*>/<VirtualHost *:${PORT:-10000}>/\" /etc/apache2/sites-available/000-default.conf && exec apache2-foreground"]
