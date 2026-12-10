@@ -39,7 +39,7 @@ switch ($action) {
         json_out(['models' => array_map(fn($m) => ['slug' => $m['slug'], 'name' => $m['name'], 'provider' => $m['provider'], 'kind' => $m['kind'], 'mode' => $m['mode'], 'cost' => $m['cost'], 'note' => $m['note'],
             'aspects' => $m['params']['aspects'] ?? [], 'durations' => $m['params']['durations'] ?? [], 'per_seconds' => $m['params']['per_seconds'] ?? null,
             'needs_image' => !empty($m['params']['image_field']), 'needs_prompt' => ($m['params']['prompt_field'] ?? 'prompt') !== '',
-            'local' => is_local_endpoint($m['endpoint']), 'max_chars' => $m['params']['max_chars'] ?? null], array_values(array_filter(models_all(true), 'model_ready'))),
+            'local' => is_local_endpoint($m['endpoint']) ? substr($m['endpoint'], 6) : false, 'sizes' => $m['params']['sizes'] ?? null, 'max_chars' => $m['params']['max_chars'] ?? null], array_values(array_filter(models_all(true), 'model_ready'))),
             'ready' => FAL_KEY !== '' || FAL_MOCK || cf_ready()]);
 
     case 'generate':
@@ -54,7 +54,18 @@ switch ($action) {
         $max = (int)($m['params']['max_chars'] ?? 4000);
         if (mb_strlen($prompt) > $max) json_out(['error' => 'Keep it under ' . number_format($max) . ' characters for this model.'], 400);
         $opts = ['aspect' => (string)($body['aspect'] ?? ''), 'duration' => (int)($body['duration'] ?? 0)];
-        if (!empty($m['params']['image_field'])) {
+        $local = is_local_endpoint($m['endpoint']);
+        $finished = null;
+        if ($local) {
+            // Made in the visitor's browser (background remover, free video): check the finished file before charging.
+            $finished = data_url_decode((string)($body['result'] ?? ''));
+            $isVideo = $m['kind'] === 'video';
+            $ok = $finished && ($isVideo
+                ? in_array($finished[0], ['video/mp4', 'video/webm'], true) && strlen($finished[1]) <= 20_000_000
+                : $finished[0] === 'image/png' && strlen($finished[1]) >= 26 && in_array(ord($finished[1][25]), [4, 6], true));
+            if (!$ok) json_out(['error' => $isVideo ? 'The video could not be saved (missing, or larger than 20 MB).' : 'The background was not removed. Refresh the page (or reopen the app) and try again.'], 400);
+        }
+        if (!$local && !empty($m['params']['image_field'])) {
             $img = (string)($body['image'] ?? '');
             if (!preg_match('#^data:image/(png|jpe?g|webp);base64,#', $img)) json_out(['error' => 'Upload a JPG, PNG or WebP image first.'], 400);
             if (strlen($img) > 12_000_000) json_out(['error' => 'That image is too large. Use one under 8 MB.'], 400);
@@ -71,16 +82,8 @@ switch ($action) {
             $cs = credit_state(fresh_user((int)$u['id']));
             json_out(['error' => "This needs $cost credits and you have {$cs['available']}. Credits refill at midnight.", 'credits' => $cs], 402);
         }
-        if (is_local_endpoint($m['endpoint'])) {
-            // Done in the browser already: the uploaded image is the finished result.
-            // It must be a PNG with transparency; anything else means the browser ran an old copy of the page.
-            $d = data_url_decode($opts['image']);
-            if (!$d || $d[0] !== 'image/png' || strlen($d[1]) < 26 || !in_array(ord($d[1][25]), [4, 6], true)) {
-                refund_credits((int)$u['id'], $cost, 'refund_submit', 'gen:' . $gid);
-                $pdo->prepare("UPDATE generations SET status = 'failed', error = ?, updated_at = ? WHERE id = ?")->execute(['Background was not removed', now(), $gid]);
-                json_out(['error' => 'The background was not removed. Refresh the page (or reopen the app) and try again.', 'credits' => credit_state(fresh_user((int)$u['id']))], 400);
-            }
-            $url = media_store($gid, $d[0], base64_encode($d[1]));
+        if ($local) {
+            $url = media_store($gid, $finished[0], base64_encode($finished[1]));
             $pdo->prepare("UPDATE generations SET status = 'done', output_url = ?, output_local = ?, updated_at = ? WHERE id = ?")->execute([$url, $url, now(), $gid]);
             $st = $pdo->prepare('SELECT * FROM generations WHERE id = ?'); $st->execute([$gid]);
             json_out(['generation' => gen_public($st->fetch()), 'credits' => credit_state(fresh_user((int)$u['id']))]);
