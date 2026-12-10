@@ -104,7 +104,11 @@ $('#genForm').addEventListener('submit', async e => {
 // Background removal in the browser (free, private). The AI model (~40 MB) downloads once, then is cached.
 let bgLib = null;
 async function cutOut(dataUrl) {
-  if (!bgLib) { $('#formMsg').textContent = 'Loading the background remover (first time only, about 40 MB)…'; bgLib = await import('https://cdn.jsdelivr.net/npm/@imgly/background-removal@1/+esm'); }
+  if (!bgLib) {
+    $('#formMsg').textContent = 'Loading the background remover (first time only, about 40 MB)…';
+    try { bgLib = await import('https://cdn.jsdelivr.net/npm/@imgly/background-removal@1/+esm'); }
+    catch (e) { bgLib = await import('https://esm.sh/@imgly/background-removal@1'); }
+  }
   const blob = await (await fetch(dataUrl)).blob();
   const out = await bgLib.removeBackground(blob, { output: { format: 'image/png' }, progress: (key, cur, total) => {
     if (total) $('#formMsg').textContent = `Preparing the remover… ${Math.round(cur / total * 100)}%`;
