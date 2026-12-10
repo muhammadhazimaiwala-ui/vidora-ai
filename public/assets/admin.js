@@ -20,7 +20,9 @@ function tab(k) {
 async function loadStats() {
   const s = await api('admin_stats');
   $('#keyBanner').hidden = s.fal_ready && !s.mock;
-  $('#keyBanner').textContent = s.mock ? 'Test mode is on (FAL_MOCK=1): generations return sample files and cost nothing. Set FAL_MOCK=0 when you go live.' : 'No FAL_KEY is set, so AI generation is off. Add your fal.ai key to the .env file.';
+  $('#keyBanner').textContent = s.mock ? 'Test mode is on (FAL_MOCK=1): generations return sample files and cost nothing. Set FAL_MOCK=0 when you go live.'
+    : s.cf_ready ? 'Free mode: Cloudflare image models are on (free daily allowance). Video, editing, background removal, voice and music stay hidden until you add a FAL_KEY.'
+    : 'No AI service is connected, so generation is off. Add CF_ACCOUNT_ID and CF_API_TOKEN (free) or FAL_KEY (paid) in your host settings.';
   $('#stats').innerHTML = [['Users', s.users], ['Active today', s.active_today], ['Generations today', s.gens_today], ['Credits spent today', s.credits_today], ['Failed today', s.failed_today], ['Free credits per day', s.daily_free]]
     .map(([k, v]) => `<div class="stat"><span>${k}</span><b>${n(v)}</b></div>`).join('');
 }
