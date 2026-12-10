@@ -20,6 +20,8 @@ define('APP_URL', rtrim(env('APP_URL', ''), '/'));
 define('ADMIN_EMAILS', array_filter(array_map(fn($e) => strtolower(trim($e)), explode(',', env('ADMIN_EMAILS', '')))));
 define('FAL_KEY', env('FAL_KEY', ''));
 define('FAL_MOCK', env('FAL_MOCK', '0') === '1');
+define('CF_ACCOUNT_ID', trim(env('CF_ACCOUNT_ID', '')));
+define('CF_API_TOKEN', trim(env('CF_API_TOKEN', '')));
 define('MEDIA_DIR', $root . '/public/media');
 define('SAVE_MEDIA', env('SAVE_MEDIA', '1') === '1');
 
@@ -42,6 +44,7 @@ require __DIR__ . '/auth.php';
 require __DIR__ . '/credits.php';
 require __DIR__ . '/models.php';
 require __DIR__ . '/fal.php';
+require __DIR__ . '/cloudflare.php';
 
 // ---------- Helpers ----------
 function e(?string $s): string { return htmlspecialchars((string)$s, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'); }

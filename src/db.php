@@ -35,7 +35,8 @@ function migrate(PDO $pdo): void {
     $tail = ($sqlite || $pg) ? '' : ' ENGINE=InnoDB DEFAULT CHARSET=utf8mb4';
     $pdo->exec("CREATE TABLE IF NOT EXISTS settings (k VARCHAR(64) PRIMARY KEY, v $text NOT NULL)$tail");
     $ver = (int)($pdo->query("SELECT v FROM settings WHERE k = 'schema_version'")->fetchColumn() ?: 0);
-    if ($ver >= 1) return;
+    if ($ver >= 2) return;
+    if ($ver < 1) {
     $pdo->exec("CREATE TABLE IF NOT EXISTS users (
         id $id, email VARCHAR(190) NOT NULL UNIQUE, name VARCHAR(120) NOT NULL, password_hash VARCHAR(255) NOT NULL,
         role VARCHAR(16) NOT NULL DEFAULT 'user', bonus_credits INT NOT NULL DEFAULT 0, daily_used INT NOT NULL DEFAULT 0,
@@ -55,6 +56,10 @@ function migrate(PDO $pdo): void {
     $ine = ($sqlite || $pg) ? 'IF NOT EXISTS ' : '';
     $pdo->exec('CREATE INDEX ' . $ine . 'gen_user ON generations (user_id, created_at)');
     $pdo->exec('CREATE INDEX ' . $ine . 'tx_user ON credit_tx (user_id, created_at)');
-    seed_models($pdo);
     $pdo->prepare("INSERT INTO settings (k, v) VALUES ('schema_version', '1')")->execute();
+    }
+    // v2: images stored in the database (Cloudflare results) + new free models
+    $pdo->exec("CREATE TABLE IF NOT EXISTS media (k VARCHAR(32) PRIMARY KEY, gen_id $fk NOT NULL, mime VARCHAR(40) NOT NULL, data $text NOT NULL, created_at $dt NOT NULL)$tail");
+    seed_models($pdo);
+    $pdo->prepare("UPDATE settings SET v = '2' WHERE k = 'schema_version'")->execute();
 }
