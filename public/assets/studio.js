@@ -16,6 +16,11 @@ const PLACEHOLDER = {
   tts: 'Welcome to our channel. Today we will show you how to make a cinematic video in two minutes.',
   music: 'Uplifting cinematic background music with piano and strings, 30 seconds',
 };
+const LOCKED_NOTE = {
+  t2v: 'Video needs a paid AI service. No provider makes video for free, so this turns on when the site owner adds a fal.ai key in the host settings.',
+  i2v: 'Video needs a paid AI service. No provider makes video for free, so this turns on when the site owner adds a fal.ai key in the host settings.',
+  music: 'Music needs a paid AI service. It turns on when the site owner adds a fal.ai key in the host settings.',
+};
 let MODELS = [], tool = 'video', state = { model: null, aspect: null, duration: null, image: null }, credits = null, pending = new Set(), items = [];
 
 function paintCredits(c) {
@@ -36,20 +41,21 @@ function selTool(k) {
   const [name, mode, desc] = window.TOOLS[k];
   $('#genForm').hidden = false; $('#toolTitle').textContent = name; $('#toolDesc').textContent = desc; $('#feedTitle').textContent = 'Recent';
   const list = modelsFor(mode);
-  $('#modelPick').innerHTML = list.length ? list.map((m, i) => `<button type="button" class="mcard${i === 0 ? ' on' : ''}" data-slug="${esc(m.slug)}"><b>${esc(m.name)}</b><span>${esc(m.provider)} · ${esc(m.note)}</span><em>${m.cost} cr${m.per_seconds ? ' / ' + m.per_seconds + ' s' : ''}</em></button>`).join('') : '<p class="muted">This tool isn’t available yet.</p>';
+  $('#modelPick').innerHTML = list.length ? list.map((m, i) => `<button type="button" class="mcard${i === 0 ? ' on' : ''}" data-slug="${esc(m.slug)}"><b>${esc(m.name)}</b><span>${esc(m.provider)} · ${esc(m.note)}</span><em>${m.cost} cr${m.per_seconds ? ' / ' + m.per_seconds + ' s' : ''}</em></button>`).join('') : `<p class="muted">${esc(LOCKED_NOTE[mode] || 'This tool isn’t available yet.')}</p>`;
   $('#prompt').placeholder = PLACEHOLDER[mode] || ''; $('#promptLabel').textContent = mode === 'tts' ? 'Script' : mode === 'edit' ? 'Describe the edit' : mode === 'i2v' ? 'What should happen in the video?' : 'Prompt';
   setModel(list[0] || null); loadFeed();
 }
 function setModel(m) {
   state.model = m; state.aspect = m && m.aspects[0] || null; state.duration = m && m.durations[0] || null;
   document.querySelectorAll('.mcard').forEach(b => b.classList.toggle('on', m && b.dataset.slug === m.slug));
-  $('#imgField').hidden = !(m && m.needs_image); $('#promptField').hidden = !!(m && !m.needs_prompt);
+  $('#imgField').hidden = !(m && m.needs_image); $('#promptField').hidden = !m || !m.needs_prompt;
+  $('#prompt').maxLength = m && m.max_chars ? m.max_chars : 4000;
   $('#aspectField').hidden = !(m && m.aspects.length); $('#durField').hidden = !(m && m.durations.length);
   if (m) {
     $('#aspects').innerHTML = m.aspects.map(a => `<button type="button" data-v="${a}" class="${a === state.aspect ? 'on' : ''}">${a}</button>`).join('');
     $('#durations').innerHTML = m.durations.map(d => `<button type="button" data-v="${d}" class="${+d === +state.duration ? 'on' : ''}">${d} s</button>`).join('');
   }
-  $('#genBtn').disabled = !m; updateCost();
+  $('#genBtn').disabled = !m; $('#genBtn').hidden = !m; updateCost();
 }
 function costOf() { const m = state.model; if (!m) return 0; return m.per_seconds && state.duration ? Math.ceil(m.cost * state.duration / m.per_seconds) : m.cost; }
 function updateCost() {
@@ -81,13 +87,31 @@ $('#genForm').addEventListener('submit', async e => {
   const prompt = $('#prompt').value.trim();
   if (m.needs_prompt && !prompt) { $('#formMsg').textContent = 'Write a prompt first.'; return; }
   if (m.needs_image && !state.image) { $('#formMsg').textContent = 'Upload an image first.'; return; }
-  $('#genBtn').disabled = true; $('#genBtn').textContent = 'Starting…'; $('#formMsg').textContent = '';
-  const r = await api('generate', { model: m.slug, prompt, aspect: state.aspect, duration: state.duration, image: m.needs_image ? state.image : undefined });
+  if (m.max_chars && prompt.length > m.max_chars) { $('#formMsg').textContent = `Keep it under ${m.max_chars} characters for this model.`; return; }
+  $('#genBtn').disabled = true; $('#genBtn').textContent = m.local ? 'Working…' : 'Generating…'; $('#formMsg').textContent = '';
+  let image = m.needs_image ? state.image : undefined;
+  if (m.local) {
+    try { image = await cutOut(state.image); }
+    catch (err) { $('#genBtn').disabled = false; $('#genBtn').textContent = 'Generate'; $('#formMsg').textContent = 'Background removal failed on this device: ' + (err && err.message || err); return; }
+  }
+  const r = await api('generate', { model: m.slug, prompt, aspect: state.aspect, duration: state.duration, image });
   $('#genBtn').disabled = false; $('#genBtn').textContent = 'Generate';
   if (r.credits) paintCredits(r.credits);
   if (r.error) { $('#formMsg').textContent = r.error; return; }
   items.unshift(r.generation); renderCards(); track(r.generation);
 });
+
+// Background removal in the browser (free, private). The AI model (~40 MB) downloads once, then is cached.
+let bgLib = null;
+async function cutOut(dataUrl) {
+  if (!bgLib) { $('#formMsg').textContent = 'Loading the background remover (first time only, about 40 MB)…'; bgLib = await import('https://cdn.jsdelivr.net/npm/@imgly/background-removal@1/+esm'); }
+  const blob = await (await fetch(dataUrl)).blob();
+  const out = await bgLib.removeBackground(blob, { output: { format: 'image/png' }, progress: (key, cur, total) => {
+    if (total) $('#formMsg').textContent = `Preparing the remover… ${Math.round(cur / total * 100)}%`;
+  } });
+  $('#formMsg').textContent = '';
+  return await new Promise((res, rej) => { const fr = new FileReader(); fr.onload = () => res(fr.result); fr.onerror = rej; fr.readAsDataURL(out); });
+}
 
 function cardHTML(g) {
   const busy = g.status === 'queued' || g.status === 'running';
@@ -131,9 +155,12 @@ window.addEventListener('hashchange', () => selTool(location.hash.slice(1)));
   const [me, ms] = await Promise.all([api('me'), api('models')]);
   if (me.user) paintCredits(me.user.credits);
   MODELS = ms.models || []; $('#notReady').hidden = !!ms.ready;
-  // Hide tools that have no connected model (e.g. video in free mode).
+  // Tools with no connected model (e.g. video in free mode) stay visible but locked, with an explanation.
   const usable = Object.keys(window.TOOLS).filter(k => modelsFor(window.TOOLS[k][1]).length);
-  document.querySelectorAll('.side-link[data-tool]').forEach(a => { if (a.dataset.tool !== 'library' && !usable.includes(a.dataset.tool)) a.hidden = true; });
+  document.querySelectorAll('.side-link[data-tool]').forEach(a => { if (a.dataset.tool !== 'library' && !usable.includes(a.dataset.tool)) {
+    a.classList.add('locked'); a.title = 'Needs a paid AI service'; a.style.opacity = '.6';
+    a.insertAdjacentHTML('beforeend', '<span style="float:right;font-size:11px;font-weight:700;padding:1px 6px;border-radius:6px;background:#2c2622;color:#a69d92">Pro</span>');
+  } });
   const want = location.hash.slice(1);
-  selTool(want === 'library' || usable.includes(want) ? want : (usable[0] || 'library'));
+  selTool(want && (want === 'library' || window.TOOLS[want]) ? want : (usable.includes('image') ? 'image' : usable[0] || 'library'));
 })();
