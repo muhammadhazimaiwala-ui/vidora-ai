@@ -36,7 +36,7 @@ function selTool(k) {
   const [name, mode, desc] = window.TOOLS[k];
   $('#genForm').hidden = false; $('#toolTitle').textContent = name; $('#toolDesc').textContent = desc; $('#feedTitle').textContent = 'Recent';
   const list = modelsFor(mode);
-  $('#modelPick').innerHTML = list.length ? list.map((m, i) => `<button type="button" class="mcard${i === 0 ? ' on' : ''}" data-slug="${esc(m.slug)}"><b>${esc(m.name)}</b><span>${esc(m.provider)} · ${esc(m.note)}</span><em>${m.cost} cr${m.per_seconds ? ' / ' + m.per_seconds + ' s' : ''}</em></button>`).join('') : '<p class="muted">No models are switched on for this tool. The admin can enable them.</p>';
+  $('#modelPick').innerHTML = list.length ? list.map((m, i) => `<button type="button" class="mcard${i === 0 ? ' on' : ''}" data-slug="${esc(m.slug)}"><b>${esc(m.name)}</b><span>${esc(m.provider)} · ${esc(m.note)}</span><em>${m.cost} cr${m.per_seconds ? ' / ' + m.per_seconds + ' s' : ''}</em></button>`).join('') : '<p class="muted">This tool isn’t available yet.</p>';
   $('#prompt').placeholder = PLACEHOLDER[mode] || ''; $('#promptLabel').textContent = mode === 'tts' ? 'Script' : mode === 'edit' ? 'Describe the edit' : mode === 'i2v' ? 'What should happen in the video?' : 'Prompt';
   setModel(list[0] || null); loadFeed();
 }
@@ -131,5 +131,9 @@ window.addEventListener('hashchange', () => selTool(location.hash.slice(1)));
   const [me, ms] = await Promise.all([api('me'), api('models')]);
   if (me.user) paintCredits(me.user.credits);
   MODELS = ms.models || []; $('#notReady').hidden = !!ms.ready;
-  selTool(location.hash.slice(1) || 'video');
+  // Hide tools that have no connected model (e.g. video in free mode).
+  const usable = Object.keys(window.TOOLS).filter(k => modelsFor(window.TOOLS[k][1]).length);
+  document.querySelectorAll('.side-link[data-tool]').forEach(a => { if (a.dataset.tool !== 'library' && !usable.includes(a.dataset.tool)) a.hidden = true; });
+  const want = location.hash.slice(1);
+  selTool(want === 'library' || usable.includes(want) ? want : (usable[0] || 'library'));
 })();
