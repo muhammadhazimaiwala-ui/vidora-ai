@@ -38,14 +38,15 @@ switch ($action) {
         require_login(true);
         json_out(['models' => array_map(fn($m) => ['slug' => $m['slug'], 'name' => $m['name'], 'provider' => $m['provider'], 'kind' => $m['kind'], 'mode' => $m['mode'], 'cost' => $m['cost'], 'note' => $m['note'],
             'aspects' => $m['params']['aspects'] ?? [], 'durations' => $m['params']['durations'] ?? [], 'per_seconds' => $m['params']['per_seconds'] ?? null,
-            'needs_image' => !empty($m['params']['image_field']), 'needs_prompt' => ($m['params']['prompt_field'] ?? 'prompt') !== ''], models_all(true)),
-            'ready' => FAL_KEY !== '' || FAL_MOCK]);
+            'needs_image' => !empty($m['params']['image_field']), 'needs_prompt' => ($m['params']['prompt_field'] ?? 'prompt') !== ''], array_values(array_filter(models_all(true), 'model_ready'))),
+            'ready' => FAL_KEY !== '' || FAL_MOCK || cf_ready()]);
 
     case 'generate':
         if ($method !== 'POST') json_out(['error' => 'POST only'], 405);
         $u = require_login(true);
         $m = model_get((string)($body['model'] ?? ''));
         if (!$m || !$m['enabled']) json_out(['error' => 'That model is not available.'], 400);
+        if (!model_ready($m)) json_out(['error' => 'This model is not connected yet. Pick another model.'], 400);
         $prompt = trim((string)($body['prompt'] ?? ''));
         $needsPrompt = ($m['params']['prompt_field'] ?? 'prompt') !== '';
         if ($needsPrompt && $prompt === '') json_out(['error' => 'Write a prompt first.'], 400);
@@ -67,6 +68,19 @@ switch ($action) {
             $pdo->prepare("UPDATE generations SET status = 'failed', error = ?, cost = 0 WHERE id = ?")->execute(['Not enough credits', $gid]);
             $cs = credit_state(fresh_user((int)$u['id']));
             json_out(['error' => "This needs $cost credits and you have {$cs['available']}. Credits refill at midnight.", 'credits' => $cs], 402);
+        }
+        if (is_cf_endpoint($m['endpoint'])) {
+            // Cloudflare answers in the same request: store the image and finish now.
+            $r = cf_run($m['endpoint'], $input);
+            if (!empty($r['error'])) {
+                refund_credits((int)$u['id'], $cost, 'refund_submit', 'gen:' . $gid);
+                $pdo->prepare("UPDATE generations SET status = 'failed', error = ?, updated_at = ? WHERE id = ?")->execute([$r['error'], now(), $gid]);
+                json_out(['error' => $r['error'], 'credits' => credit_state(fresh_user((int)$u['id']))], 502);
+            }
+            $url = media_store($gid, $r['mime'], $r['data']);
+            $pdo->prepare("UPDATE generations SET status = 'done', output_url = ?, output_local = ?, updated_at = ? WHERE id = ?")->execute([$url, $url, now(), $gid]);
+            $st = $pdo->prepare('SELECT * FROM generations WHERE id = ?'); $st->execute([$gid]);
+            json_out(['generation' => gen_public($st->fetch()), 'credits' => credit_state(fresh_user((int)$u['id']))]);
         }
         $sub = fal_submit($m['endpoint'], $input);
         if (!empty($sub['error'])) {
@@ -100,6 +114,7 @@ switch ($action) {
         $st = db()->prepare('SELECT * FROM generations WHERE id = ? AND user_id = ?'); $st->execute([(int)($body['id'] ?? 0), $u['id']]);
         if ($g = $st->fetch()) {
             if ($g['output_local'] && str_starts_with($g['output_local'], '/media/')) @unlink(dirname(__DIR__) . '/public' . $g['output_local']);
+            db()->prepare('DELETE FROM media WHERE gen_id = ?')->execute([$g['id']]);
             db()->prepare('DELETE FROM generations WHERE id = ?')->execute([$g['id']]);
         }
         json_out(['ok' => true]);
@@ -114,7 +129,7 @@ switch ($action) {
             'gens_today' => (int)$pdo->query("SELECT COUNT(*) FROM generations WHERE created_at >= '$today 00:00:00'")->fetchColumn(),
             'credits_today' => (int)$pdo->query("SELECT COALESCE(SUM(cost),0) FROM generations WHERE created_at >= '$today 00:00:00' AND status <> 'failed'")->fetchColumn(),
             'failed_today' => (int)$pdo->query("SELECT COUNT(*) FROM generations WHERE created_at >= '$today 00:00:00' AND status = 'failed'")->fetchColumn(),
-            'daily_free' => daily_free(), 'fal_ready' => FAL_KEY !== '', 'mock' => FAL_MOCK,
+            'daily_free' => daily_free(), 'fal_ready' => FAL_KEY !== '', 'cf_ready' => cf_ready(), 'mock' => FAL_MOCK,
         ]);
 
     case 'admin_users':
@@ -147,7 +162,7 @@ switch ($action) {
         require_admin(true); $m = model_get((string)($body['slug'] ?? '')) ?: json_out(['error' => 'Model not found'], 404);
         $endpoint = trim((string)($body['endpoint'] ?? $m['endpoint'])); $cost = max(0, (int)($body['cost'] ?? $m['cost']));
         $params = $body['params'] ?? $m['params']; if (is_string($params)) { $params = json_decode($params, true); if (!is_array($params)) json_out(['error' => 'Params must be valid JSON.'], 400); }
-        if (!preg_match('#^[a-z0-9._-]+(/[a-z0-9._-]+)+$#i', $endpoint)) json_out(['error' => 'Endpoint should look like owner/app/path.'], 400);
+        if (!preg_match('#^(cf:@)?[a-z0-9._-]+(/[a-z0-9._-]+)+$#i', $endpoint)) json_out(['error' => 'Endpoint should look like owner/app/path (or cf:@cf/owner/model for Cloudflare).'], 400);
         db()->prepare('UPDATE models SET endpoint = ?, cost = ?, enabled = ?, params = ? WHERE slug = ?')->execute([$endpoint, $cost, !empty($body['enabled']) ? 1 : 0, json_encode($params), $m['slug']]);
         json_out(['ok' => true]);
 
