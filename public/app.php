@@ -5,12 +5,12 @@ require dirname(__DIR__) . '/src/view.php';
 $u = require_login();
 page_head('Studio', 'studio');
 $tools = [
-    'video' => ['Text to Video', 't2v', 'Describe a shot and get a realistic video.'],
-    'photo' => ['Photo to Video', 'i2v', 'Upload a photo and say what should happen.'],
-    'image' => ['Create Image', 't2i', 'Photos, product shots and art from a prompt.'],
+    'image' => ['Create Image', 't2i', 'Type or speak your idea. Pick a style, and we polish the prompt for you.'],
     'edit' => ['Edit Image', 'edit', 'Change a photo by describing the edit.'],
     'bg' => ['Remove Background', 'bg', 'Cut out the subject as a transparent PNG.'],
-    'voice' => ['Voiceover', 'tts', 'Natural narration from your script.'],
+    'voice' => ['Voiceover', 'tts', '40 natural voices plus fun effects: child, cartoon, robot, talking animals.'],
+    'video' => ['Text to Video', 't2v', 'Describe a shot and get a realistic video.'],
+    'photo' => ['Photo to Video', 'i2v', 'Upload a photo and say what should happen.'],
     'music' => ['Music', 'music', 'Royalty-free tracks from a description.'],
 ];
 ?>
@@ -46,7 +46,19 @@ $tools = [
           <span class="lbl">Your image</span>
           <label class="drop" id="drop"><input type="file" id="file" accept="image/png,image/jpeg,image/webp" hidden><img id="preview" alt="" hidden><span id="dropText">Drop a photo here or click to upload</span></label>
         </div>
-        <div class="field" id="promptField"><label class="lbl" for="prompt" id="promptLabel">Prompt</label><textarea id="prompt" rows="5" maxlength="4000"></textarea></div>
+        <div class="field" id="promptField">
+          <div class="lbl-row"><label class="lbl" for="prompt" id="promptLabel">Prompt</label>
+            <button type="button" class="mic" id="micBtn" aria-label="Speak your prompt" title="Speak instead of typing (any language)"><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15a3 3 0 0 0 3-3V6a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3Zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V21h2v-2.08A7 7 0 0 0 19 12h-2Z" fill="currentColor"/></svg><span id="micText">Speak</span></button></div>
+          <textarea id="prompt" rows="5" maxlength="4000"></textarea>
+        </div>
+        <div class="field" id="styleField" hidden><span class="lbl">Style</span><div class="styles" id="styles"></div></div>
+        <div class="field" id="voiceField" hidden>
+          <div class="two"><label><span class="lbl">Voice</span><select id="voiceSel"></select></label><label><span class="lbl">Effect</span><select id="fxSel"></select></label></div>
+        </div>
+        <div class="opts" id="imgOpts" hidden>
+          <label class="switch"><input type="checkbox" id="enhance" checked><span></span>Enhance my prompt with AI</label>
+          <label class="count">Images <select id="countSel"><option>1</option><option selected>2</option><option>3</option><option>4</option></select></label>
+        </div>
         <div class="field" id="aspectField" hidden><span class="lbl">Aspect ratio</span><div class="seg" id="aspects"></div></div>
         <div class="field" id="durField" hidden><span class="lbl">Length</span><div class="seg" id="durations"></div></div>
         <div class="gen-row"><span class="cost-line" id="costLine"></span><button class="btn btn-accent btn-lg" id="genBtn" type="submit">Generate</button></div>
