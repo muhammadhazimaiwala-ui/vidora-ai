@@ -39,8 +39,31 @@ switch ($action) {
         json_out(['models' => array_map(fn($m) => ['slug' => $m['slug'], 'name' => $m['name'], 'provider' => $m['provider'], 'kind' => $m['kind'], 'mode' => $m['mode'], 'cost' => $m['cost'], 'note' => $m['note'],
             'aspects' => $m['params']['aspects'] ?? [], 'durations' => $m['params']['durations'] ?? [], 'per_seconds' => $m['params']['per_seconds'] ?? null,
             'needs_image' => !empty($m['params']['image_field']), 'needs_prompt' => ($m['params']['prompt_field'] ?? 'prompt') !== '',
-            'local' => is_local_endpoint($m['endpoint']) ? substr($m['endpoint'], 6) : false, 'sizes' => $m['params']['sizes'] ?? null, 'max_chars' => $m['params']['max_chars'] ?? null], array_values(array_filter(models_all(true), 'model_ready'))),
+            'local' => is_local_endpoint($m['endpoint']) ? substr($m['endpoint'], 6) : false, 'sizes' => $m['params']['sizes'] ?? null, 'max_chars' => $m['params']['max_chars'] ?? null,
+            'voices' => ($m['params']['voices'] ?? '') === 'aura' ? AURA_VOICES : null, 'effects' => ($m['params']['voices'] ?? '') === 'aura' ? VOICE_EFFECTS : null], array_values(array_filter(models_all(true), 'model_ready'))),
             'ready' => FAL_KEY !== '' || FAL_MOCK || cf_ready()]);
+
+    case 'enhance':
+        // Turn a short idea into a detailed image prompt (free Cloudflare text model).
+        if ($method !== 'POST') json_out(['error' => 'POST only'], 405);
+        require_login(true);
+        $p = trim((string)($body['prompt'] ?? '')); $style = mb_substr(trim((string)($body['style'] ?? '')), 0, 200);
+        if ($p === '' || mb_strlen($p) > 2000) json_out(['error' => 'Write a prompt first.'], 400);
+        json_out(['prompt' => cf_ready() ? enhance_prompt($p, $style) : $p]);
+
+    case 'transcribe':
+        // Voice typing: recorded speech (any language) → English text for the prompt box.
+        if ($method !== 'POST') json_out(['error' => 'POST only'], 405);
+        require_login(true);
+        if (!cf_ready()) json_out(['error' => 'Voice typing needs the Cloudflare connection.'], 400);
+        $a = data_url_decode((string)($body['audio'] ?? ''));
+        if (!$a || !str_starts_with($a[0], 'audio/') && !str_starts_with($a[0], 'video/')) json_out(['error' => 'No recording received.'], 400);
+        if (strlen($a[1]) > 8_000_000) json_out(['error' => 'That recording is too long. Keep it under a minute.'], 400);
+        if (strlen($a[1]) < 1500) json_out(['error' => 'I didn’t catch anything. Hold the mic button a little longer.'], 400);
+        $t = transcribe_audio($a[1]);
+        if (!empty($t['error'])) json_out(['error' => $t['error']], 502);
+        if ($t['text'] === '') json_out(['error' => 'I didn’t catch any words. Try again a bit closer to the mic.'], 422);
+        json_out(['text' => $t['text']]);
 
     case 'generate':
         if ($method !== 'POST') json_out(['error' => 'POST only'], 405);
@@ -73,6 +96,12 @@ switch ($action) {
         }
         $cost = model_cost($m, $opts);
         $input = model_input($m, $prompt, $opts);
+        $fx = 'normal';
+        if (($m['params']['voices'] ?? '') === 'aura') {
+            $v = (string)($body['voice'] ?? ''); if (aura_voice_ok($v)) $input['speaker'] = $v;
+            $fx = isset(VOICE_EFFECTS[$body['effect'] ?? '']) ? (string)$body['effect'] : 'normal';
+            $opts['voice'] = $input['speaker'] ?? 'luna'; $opts['effect'] = $fx;
+        }
         $pdo = db();
         $pdo->prepare('INSERT INTO generations (user_id, kind, model_slug, endpoint, prompt, params, status, cost, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?)')
             ->execute([$u['id'], $m['kind'], $m['slug'], $m['endpoint'], $prompt, json_encode(array_diff_key($opts, ['image' => 1])), 'queued', $cost, now(), now()]);
@@ -96,6 +125,7 @@ switch ($action) {
                 $pdo->prepare("UPDATE generations SET status = 'failed', error = ?, updated_at = ? WHERE id = ?")->execute([$r['error'], now(), $gid]);
                 json_out(['error' => $r['error'], 'credits' => credit_state(fresh_user((int)$u['id']))], 502);
             }
+            if ($fx !== 'normal' && str_starts_with($r['mime'], 'audio/')) { $r['data'] = apply_voice_effect($r['data'], $fx); $r['mime'] = 'audio/mpeg'; }
             $url = media_store($gid, $r['mime'], $r['data']);
             $pdo->prepare("UPDATE generations SET status = 'done', output_url = ?, output_local = ?, updated_at = ? WHERE id = ?")->execute([$url, $url, now(), $gid]);
             $st = $pdo->prepare('SELECT * FROM generations WHERE id = ?'); $st->execute([$gid]);
