@@ -37,6 +37,7 @@ function selTool(k) {
   if (!window.TOOLS[k] && k !== 'library') k = 'video';
   tool = k; document.querySelectorAll('.side-link[data-tool]').forEach(a => a.classList.toggle('on', a.dataset.tool === k));
   document.body.classList.remove('nav-open');
+  $('#workspace').classList.toggle('lib', k === 'library');
   if (k === 'library') { $('#toolTitle').textContent = 'Library'; $('#genForm').hidden = true; $('#feedTitle').textContent = 'Everything you’ve made'; loadFeed(); return; }
   const [name, mode, desc] = window.TOOLS[k];
   $('#genForm').hidden = false; $('#toolTitle').textContent = name; $('#toolDesc').textContent = desc; $('#feedTitle').textContent = 'Recent';
@@ -89,17 +90,76 @@ $('#genForm').addEventListener('submit', async e => {
   if (m.needs_image && !state.image) { $('#formMsg').textContent = 'Upload an image first.'; return; }
   if (m.max_chars && prompt.length > m.max_chars) { $('#formMsg').textContent = `Keep it under ${m.max_chars} characters for this model.`; return; }
   $('#genBtn').disabled = true; $('#genBtn').textContent = m.local ? 'Working…' : 'Generating…'; $('#formMsg').textContent = '';
-  let image = m.needs_image ? state.image : undefined;
+  let image = m.needs_image && !m.local ? state.image : undefined, result;
   if (m.local) {
-    try { image = await cutOut(state.image); }
-    catch (err) { $('#genBtn').disabled = false; $('#genBtn').textContent = 'Generate'; $('#formMsg').textContent = 'Background removal failed on this device: ' + (err && err.message || err); return; }
+    try { result = m.local === 'ltx' ? await hfVideo(m, prompt) : await cutOut(state.image); }
+    catch (err) {
+      $('#genBtn').disabled = false; $('#genBtn').textContent = 'Generate'; $('#formMsg').classList.remove('info');
+      $('#formMsg').textContent = (m.local === 'ltx' ? '' : 'Background removal failed on this device: ') + friendlyError(err); return;
+    }
+    say('Saving to your library…');
   }
-  const r = await api('generate', { model: m.slug, prompt, aspect: state.aspect, duration: state.duration, image });
+  const r = await api('generate', { model: m.slug, prompt, aspect: state.aspect, duration: state.duration, image, result });
+  $('#formMsg').classList.remove('info');
   $('#genBtn').disabled = false; $('#genBtn').textContent = 'Generate';
   if (r.credits) paintCredits(r.credits);
   if (r.error) { $('#formMsg').textContent = r.error; return; }
   items.unshift(r.generation); renderCards(); track(r.generation);
 });
+
+function say(text) { $('#formMsg').classList.add('info'); $('#formMsg').textContent = text; }
+function friendlyError(err) {
+  const t = String(err && (err.message || err.title) || err || 'Something went wrong');
+  if (/quota|exceeded|ZeroGPU/i.test(t)) return 'Today’s free video time on this device is used up (Hugging Face gives each visitor about 2 minutes a day). Try again tomorrow, or ask the site owner to switch on paid video.';
+  if (/No GPU|busy|queue|capacity/i.test(t)) return 'The free video server is busy right now. Wait a minute and try again.';
+  if (/fetch|network|Failed to load|import/i.test(t)) return 'Could not reach the free video server. Check your connection and try again.';
+  return t;
+}
+const blobToDataUrl = b => new Promise((res, rej) => { const fr = new FileReader(); fr.onload = () => res(fr.result); fr.onerror = rej; fr.readAsDataURL(b); });
+
+// Free video: LTX-Video on Hugging Face (ZeroGPU), called from this browser so it uses the visitor's own free daily GPU time.
+let gradio = null;
+async function hfVideo(m, prompt) {
+  say('Connecting to the free video server…');
+  if (!gradio) {
+    try { gradio = await import('https://cdn.jsdelivr.net/npm/@gradio/client@1/dist/browser.js'); }
+    catch (e) { gradio = await import('https://esm.sh/@gradio/client@1'); }
+  }
+  const app = await gradio.Client.connect('Lightricks/ltx-video-distilled', { events: ['data', 'status'] });
+  const i2v = m.mode === 'i2v';
+  let [w, h] = (m.sizes && m.sizes[state.aspect]) || [704, 384];
+  let image = null;
+  if (i2v) {
+    image = await (await fetch(state.image)).blob();
+    // Match the photo's shape: long side 704 px, both sides multiples of 32.
+    const img = new Image(); img.src = state.image; await img.decode();
+    const r = img.naturalWidth / img.naturalHeight;
+    [w, h] = r >= 1 ? [704, Math.max(256, Math.round(704 / r / 32) * 32)] : [Math.max(256, Math.round(704 * r / 32) * 32), 704];
+  }
+  const job = app.submit(i2v ? '/image_to_video' : '/text_to_video', {
+    prompt, negative_prompt: 'worst quality, inconsistent motion, blurry, jittery, distorted, watermark',
+    input_image_filepath: image, input_video_filepath: null,
+    height_ui: h, width_ui: w, mode: i2v ? 'image-to-video' : 'text-to-video',
+    duration_ui: state.duration || 2, ui_frames_to_use: 9, seed_ui: 42, randomize_seed: true,
+    ui_guidance_scale: 3, improve_texture_flag: true,
+  });
+  let out = null;
+  for await (const ev of job) {
+    if (ev.type === 'status') {
+      if (ev.stage === 'error') throw new Error(ev.message || 'The free video server returned an error.');
+      if (ev.queue && ev.position != null && ev.position > 0) say(`In the free queue: position ${ev.position + 1}…`);
+      else if (ev.stage === 'pending' || ev.stage === 'generating') say(ev.progress_data && ev.progress_data[0] && ev.progress_data[0].length
+        ? `Making your video… ${Math.round(100 * ev.progress_data[0].index / ev.progress_data[0].length)}%` : 'Making your video (about 1 minute)…');
+    } else if (ev.type === 'data') { out = ev.data; break; }
+  }
+  const v = out && out[0];
+  const url = v && (v.url || (v.video && v.video.url));
+  if (!url) throw new Error('The free video server finished without a video. Please try again.');
+  say('Downloading your video…');
+  const blob = await (await fetch(url)).blob();
+  if (blob.size > 20_000_000) throw new Error('That video is larger than 20 MB, so it can’t be saved.');
+  return await blobToDataUrl(/^video\/(mp4|webm)$/.test(blob.type) ? blob : new Blob([blob], { type: /webm/i.test(url) ? 'video/webm' : 'video/mp4' }));
+}
 
 // Background removal in the browser (free, private). The AI model (~40 MB) downloads once, then is cached.
 let bgLib = null;
@@ -114,7 +174,7 @@ async function cutOut(dataUrl) {
     if (total) $('#formMsg').textContent = `Preparing the remover… ${Math.round(cur / total * 100)}%`;
   } });
   $('#formMsg').textContent = '';
-  return await new Promise((res, rej) => { const fr = new FileReader(); fr.onload = () => res(fr.result); fr.onerror = rej; fr.readAsDataURL(out); });
+  return await blobToDataUrl(out);
 }
 
 function cardHTML(g) {
@@ -163,7 +223,7 @@ window.addEventListener('hashchange', () => selTool(location.hash.slice(1)));
   const usable = Object.keys(window.TOOLS).filter(k => modelsFor(window.TOOLS[k][1]).length);
   document.querySelectorAll('.side-link[data-tool]').forEach(a => { if (a.dataset.tool !== 'library' && !usable.includes(a.dataset.tool)) {
     a.classList.add('locked'); a.title = 'Needs a paid AI service'; a.style.opacity = '.6';
-    a.insertAdjacentHTML('beforeend', '<span style="float:right;font-size:11px;font-weight:700;padding:1px 6px;border-radius:6px;background:#2c2622;color:#a69d92">Pro</span>');
+    a.insertAdjacentHTML('beforeend', '<span style="float:right;font-size:11px;font-weight:700;padding:1px 6px;border-radius:6px;background:rgba(139,92,246,.18);color:#c4b5fd">Pro</span>');
   } });
   const want = location.hash.slice(1);
   selTool(want && (want === 'library' || window.TOOLS[want]) ? want : (usable.includes('image') ? 'image' : usable[0] || 'library'));
