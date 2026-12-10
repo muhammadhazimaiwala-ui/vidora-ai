@@ -14,6 +14,9 @@ declare(strict_types=1);
  *   duration_type  "string" or "int" (how the model expects duration)
  *   per_seconds    cost in the cost column covers this many seconds; longer clips cost proportionally
  *   defaults       extra inputs always sent
+ *   sizes          aspect → [width, height]; sends width/height instead of aspect_ratio
+ *   multipart      true for Cloudflare models that take multipart form data (FLUX.2)
+ *   max_chars      longest prompt/script allowed
  */
 const DEFAULT_MODELS = [
     // Video: text to video
@@ -27,6 +30,8 @@ const DEFAULT_MODELS = [
     ['seedance-25-i2v', 'Seedance 2.5 · Image to Video', 'ByteDance', 'video', 'i2v', 'bytedance/seedance-2.5/us/image-to-video', 250, 10, ['image_field' => 'image_url', 'durations' => [5, 10], 'duration_type' => 'string', 'per_seconds' => 5], 'Bring a photo to life with sound'],
     ['kling-3-pro-i2v', 'Kling 3 Pro · Image to Video', 'Kling', 'video', 'i2v', 'fal-ai/kling-video/v3/pro/image-to-video', 60, 20, ['image_field' => 'image_url', 'durations' => [5, 10], 'duration_type' => 'string', 'per_seconds' => 5], 'Realistic motion from a still'],
     // Images: free on Cloudflare Workers AI (needs CF_ACCOUNT_ID + CF_API_TOKEN)
+    ['cf-flux2-klein-9b', 'FLUX.2 Klein', 'Black Forest Labs · free', 'image', 't2i', 'cf:@cf/black-forest-labs/flux-2-klein-9b', 3, 0, ['aspects' => ['1:1', '16:9', '9:16', '4:5', '3:2'], 'sizes' => ['1:1' => [1024, 1024], '16:9' => [1344, 768], '9:16' => [768, 1344], '4:5' => [896, 1120], '3:2' => [1216, 832]], 'multipart' => true], 'Best free all-rounder, sharp and realistic'],
+    ['cf-flux2-dev', 'FLUX.2 Dev', 'Black Forest Labs · free', 'image', 't2i', 'cf:@cf/black-forest-labs/flux-2-dev', 8, 3, ['aspects' => ['1:1', '16:9', '9:16', '4:5', '3:2'], 'sizes' => ['1:1' => [1024, 1024], '16:9' => [1344, 768], '9:16' => [768, 1344], '4:5' => [896, 1120], '3:2' => [1216, 832]], 'multipart' => true], 'Most detailed free model, slower'],
     ['cf-lucid-origin', 'Lucid Origin', 'Leonardo · free', 'image', 't2i', 'cf:@cf/leonardo/lucid-origin', 3, 1, ['aspects' => ['1:1', '16:9', '9:16', '4:5', '3:2'], 'sizes' => ['1:1' => [1024, 1024], '16:9' => [1344, 768], '9:16' => [768, 1344], '4:5' => [896, 1120], '3:2' => [1216, 832]]], 'Best free quality, great for 3D and realistic'],
     ['cf-flux-schnell', 'FLUX.1 [schnell] Free', 'Black Forest Labs · free', 'image', 't2i', 'cf:@cf/black-forest-labs/flux-1-schnell', 1, 2, ['defaults' => ['steps' => 8]], 'Fast square images'],
     // Images
@@ -36,9 +41,12 @@ const DEFAULT_MODELS = [
     ['gpt-image-2', 'GPT Image 2', 'OpenAI', 'image', 't2i', 'openai/gpt-image-2', 15, 30, ['aspects' => ['1:1', '16:9', '9:16']], 'OpenAI image model'],
     ['flux-schnell', 'FLUX.1 [schnell]', 'Black Forest Labs', 'image', 't2i', 'fal-ai/flux/schnell', 2, 40, [], 'Fastest and cheapest'],
     // Image editing
+    ['cf-flux2-edit', 'FLUX.2 Klein · Edit', 'Black Forest Labs · free', 'image', 'edit', 'cf:@cf/black-forest-labs/flux-2-klein-9b', 4, 1, ['image_field' => 'input_image_0', 'multipart' => true], 'Free photo edits from a description'],
     ['nano-banana-pro-edit', 'Nano Banana Pro · Edit', 'Google', 'image', 'edit', 'fal-ai/nano-banana-pro/edit', 15, 10, ['image_field' => 'image_urls', 'image_list' => true], 'Edit a photo with words'],
     ['nano-banana-21-edit', 'Nano Banana 2.1 · Edit', 'Google', 'image', 'edit', 'google/nano-banana-2.1/edit', 10, 20, ['image_field' => 'image_urls', 'image_list' => true], 'Fast photo edits'],
     // Tools
+    ['local-bg', 'Background Remover · in browser', 'Runs on your device · free', 'image', 'bg', 'local:imgly', 1, 1, ['image_field' => 'image', 'prompt_field' => ''], 'Free, private: the photo never leaves your device'],
+    ['cf-aura2', 'Aura-2 Voice', 'Deepgram · free', 'audio', 'tts', 'cf:@cf/deepgram/aura-2-en', 5, 1, ['prompt_field' => 'text', 'max_chars' => 600, 'defaults' => ['speaker' => 'luna', 'encoding' => 'mp3']], 'Natural English voice, up to 600 characters'],
     ['birefnet', 'Background Remover', 'BiRefNet v2', 'image', 'bg', 'fal-ai/birefnet/v2', 2, 10, ['image_field' => 'image_url', 'prompt_field' => ''], 'Clean cutouts, transparent PNG'],
     ['eleven-v4', 'ElevenLabs v4 Voiceover', 'ElevenLabs', 'audio', 'tts', 'elevenlabs/tts/eleven-v4', 5, 10, ['prompt_field' => 'text'], 'Natural voiceover from text'],
     ['eleven-music', 'ElevenLabs Music', 'ElevenLabs', 'audio', 'music', 'elevenlabs/music/v2.5', 20, 20, [], 'Royalty-free music from a prompt'],
