@@ -12,7 +12,7 @@
     const lines = [
       hp.textContent.trim(),
       'A 3D animated boy in a striped shirt rides a roller coaster, laughing, golden hour, Pixar style',
-      'Studio shot of a glass perfume bottle on wet black stone, droplets catching neon light, slow push-in',
+      'A glass perfume bottle on wet black stone, droplets catching neon light, product shot',
     ];
     let li = 0;
     const type = () => {

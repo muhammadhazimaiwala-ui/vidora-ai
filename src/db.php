@@ -35,7 +35,7 @@ function migrate(PDO $pdo): void {
     $tail = ($sqlite || $pg) ? '' : ' ENGINE=InnoDB DEFAULT CHARSET=utf8mb4';
     $pdo->exec("CREATE TABLE IF NOT EXISTS settings (k VARCHAR(64) PRIMARY KEY, v $text NOT NULL)$tail");
     $ver = (int)($pdo->query("SELECT v FROM settings WHERE k = 'schema_version'")->fetchColumn() ?: 0);
-    if ($ver >= 4) return;
+    if ($ver >= 5) return;
     if ($ver < 1) {
     $pdo->exec("CREATE TABLE IF NOT EXISTS users (
         id $id, email VARCHAR(190) NOT NULL UNIQUE, name VARCHAR(120) NOT NULL, password_hash VARCHAR(255) NOT NULL,
@@ -58,8 +58,14 @@ function migrate(PDO $pdo): void {
     $pdo->exec('CREATE INDEX ' . $ine . 'tx_user ON credit_tx (user_id, created_at)');
     $pdo->prepare("INSERT INTO settings (k, v) VALUES ('schema_version', '1')")->execute();
     }
-    // v2-v4: files stored in the database (Cloudflare results) + new free models (seeding only adds missing ones)
+    // v2-v5: files stored in the database (Cloudflare results) + new free models (seeding only adds missing ones)
     $pdo->exec("CREATE TABLE IF NOT EXISTS media (k VARCHAR(32) PRIMARY KEY, gen_id $fk NOT NULL, mime VARCHAR(40) NOT NULL, data $text NOT NULL, created_at $dt NOT NULL)$tail");
     seed_models($pdo);
-    $pdo->prepare("UPDATE settings SET v = '4' WHERE k = 'schema_version'")->execute();
+    if ($ver < 5) {
+        // v5: video is "coming soon" (switch the free LTX trial off; turn it back on in Admin → Models), richer voiceover.
+        $pdo->exec("UPDATE models SET enabled = 0 WHERE slug IN ('hf-ltx-t2v', 'hf-ltx-i2v')");
+        foreach (DEFAULT_MODELS as $row) if ($row[0] === 'cf-aura2')
+            $pdo->prepare("UPDATE models SET name = ?, params = ?, note = ? WHERE slug = 'cf-aura2'")->execute([$row[1], json_encode($row[8]), $row[9]]);
+    }
+    $pdo->prepare("UPDATE settings SET v = '5' WHERE k = 'schema_version'")->execute();
 }
