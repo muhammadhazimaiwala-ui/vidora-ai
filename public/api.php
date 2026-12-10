@@ -73,7 +73,13 @@ switch ($action) {
         }
         if (is_local_endpoint($m['endpoint'])) {
             // Done in the browser already: the uploaded image is the finished result.
+            // It must be a PNG with transparency; anything else means the browser ran an old copy of the page.
             $d = data_url_decode($opts['image']);
+            if (!$d || $d[0] !== 'image/png' || strlen($d[1]) < 26 || !in_array(ord($d[1][25]), [4, 6], true)) {
+                refund_credits((int)$u['id'], $cost, 'refund_submit', 'gen:' . $gid);
+                $pdo->prepare("UPDATE generations SET status = 'failed', error = ?, updated_at = ? WHERE id = ?")->execute(['Background was not removed', now(), $gid]);
+                json_out(['error' => 'The background was not removed. Refresh the page (or reopen the app) and try again.', 'credits' => credit_state(fresh_user((int)$u['id']))], 400);
+            }
             $url = media_store($gid, $d[0], base64_encode($d[1]));
             $pdo->prepare("UPDATE generations SET status = 'done', output_url = ?, output_local = ?, updated_at = ? WHERE id = ?")->execute([$url, $url, now(), $gid]);
             $st = $pdo->prepare('SELECT * FROM generations WHERE id = ?'); $st->execute([$gid]);
