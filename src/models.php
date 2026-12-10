@@ -17,6 +17,7 @@ declare(strict_types=1);
  *   sizes          aspect → [width, height]; sends width/height instead of aspect_ratio
  *   multipart      true for Cloudflare models that take multipart form data (FLUX.2)
  *   max_chars      longest prompt/script allowed
+ *   voices         "aura" = offer the Aura-2 voice list and voice effects (speaker + effect)
  *   (endpoint "local:..." = runs in the visitor's browser; the server only stores the finished file)
  */
 const DEFAULT_MODELS = [
@@ -50,7 +51,7 @@ const DEFAULT_MODELS = [
     ['nano-banana-21-edit', 'Nano Banana 2.1 · Edit', 'Google', 'image', 'edit', 'google/nano-banana-2.1/edit', 10, 20, ['image_field' => 'image_urls', 'image_list' => true], 'Fast photo edits'],
     // Tools
     ['local-bg', 'Background Remover · in browser', 'Runs on your device · free', 'image', 'bg', 'local:imgly', 1, 1, ['image_field' => 'image', 'prompt_field' => ''], 'Free, private: the photo never leaves your device'],
-    ['cf-aura2', 'Aura-2 Voice', 'Deepgram · free', 'audio', 'tts', 'cf:@cf/deepgram/aura-2-en', 5, 1, ['prompt_field' => 'text', 'max_chars' => 600, 'defaults' => ['speaker' => 'luna', 'encoding' => 'mp3']], 'Natural English voice, up to 600 characters'],
+    ['cf-aura2', 'Aura-2 Voices', 'Deepgram · free', 'audio', 'tts', 'cf:@cf/deepgram/aura-2-en', 5, 1, ['prompt_field' => 'text', 'max_chars' => 600, 'voices' => 'aura', 'defaults' => ['speaker' => 'luna', 'encoding' => 'mp3']], '40 voices plus fun effects (child, cartoon, robot, animals), up to 600 characters'],
     ['birefnet', 'Background Remover', 'BiRefNet v2', 'image', 'bg', 'fal-ai/birefnet/v2', 2, 10, ['image_field' => 'image_url', 'prompt_field' => ''], 'Clean cutouts, transparent PNG'],
     ['eleven-v4', 'ElevenLabs v4 Voiceover', 'ElevenLabs', 'audio', 'tts', 'elevenlabs/tts/eleven-v4', 5, 10, ['prompt_field' => 'text'], 'Natural voiceover from text'],
     ['eleven-music', 'ElevenLabs Music', 'ElevenLabs', 'audio', 'music', 'elevenlabs/music/v2.5', 20, 20, [], 'Royalty-free music from a prompt'],
