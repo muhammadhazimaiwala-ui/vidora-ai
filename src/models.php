@@ -17,8 +17,12 @@ declare(strict_types=1);
  *   sizes          aspect → [width, height]; sends width/height instead of aspect_ratio
  *   multipart      true for Cloudflare models that take multipart form data (FLUX.2)
  *   max_chars      longest prompt/script allowed
+ *   (endpoint "local:..." = runs in the visitor's browser; the server only stores the finished file)
  */
 const DEFAULT_MODELS = [
+    // Video: free trial on Hugging Face (LTX-Video, runs from the visitor's browser on their own free GPU quota)
+    ['hf-ltx-t2v', 'LTX Video · free trial', 'Lightricks · Hugging Face', 'video', 't2v', 'local:ltx', 20, 0, ['aspects' => ['16:9', '9:16', '1:1'], 'sizes' => ['16:9' => [704, 384], '9:16' => [384, 704], '1:1' => [512, 512]], 'durations' => [2, 4, 6]], 'Free: about 2 short clips per visitor per day'],
+    ['hf-ltx-i2v', 'LTX Video · free trial', 'Lightricks · Hugging Face', 'video', 'i2v', 'local:ltx', 20, 0, ['image_field' => 'image', 'durations' => [2, 4, 6]], 'Free: about 2 short clips per visitor per day'],
     // Video: text to video
     ['seedance-25', 'Seedance 2.5', 'ByteDance', 'video', 't2v', 'bytedance/seedance-2.5/us/text-to-video', 250, 10, ['aspects' => ['16:9', '9:16', '1:1'], 'durations' => [5, 10], 'duration_type' => 'string', 'per_seconds' => 5], 'Cinematic, with native audio'],
     ['seedance-25-flash', 'Seedance 2.5 Flash', 'ByteDance', 'video', 't2v', 'bytedance/seedance-2.5/flash/text-to-video', 120, 20, ['aspects' => ['16:9', '9:16', '1:1'], 'durations' => [5, 10], 'duration_type' => 'string', 'per_seconds' => 5], 'Faster and cheaper Seedance'],
