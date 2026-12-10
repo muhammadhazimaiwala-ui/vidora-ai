@@ -26,6 +26,9 @@ const DEFAULT_MODELS = [
     // Video: image to video
     ['seedance-25-i2v', 'Seedance 2.5 · Image to Video', 'ByteDance', 'video', 'i2v', 'bytedance/seedance-2.5/us/image-to-video', 250, 10, ['image_field' => 'image_url', 'durations' => [5, 10], 'duration_type' => 'string', 'per_seconds' => 5], 'Bring a photo to life with sound'],
     ['kling-3-pro-i2v', 'Kling 3 Pro · Image to Video', 'Kling', 'video', 'i2v', 'fal-ai/kling-video/v3/pro/image-to-video', 60, 20, ['image_field' => 'image_url', 'durations' => [5, 10], 'duration_type' => 'string', 'per_seconds' => 5], 'Realistic motion from a still'],
+    // Images: free on Cloudflare Workers AI (needs CF_ACCOUNT_ID + CF_API_TOKEN)
+    ['cf-lucid-origin', 'Lucid Origin', 'Leonardo · free', 'image', 't2i', 'cf:@cf/leonardo/lucid-origin', 3, 1, ['aspects' => ['1:1', '16:9', '9:16', '4:5', '3:2'], 'sizes' => ['1:1' => [1024, 1024], '16:9' => [1344, 768], '9:16' => [768, 1344], '4:5' => [896, 1120], '3:2' => [1216, 832]]], 'Best free quality, great for 3D and realistic'],
+    ['cf-flux-schnell', 'FLUX.1 [schnell] Free', 'Black Forest Labs · free', 'image', 't2i', 'cf:@cf/black-forest-labs/flux-1-schnell', 1, 2, ['defaults' => ['steps' => 8]], 'Fast square images'],
     // Images
     ['nano-banana-pro', 'Nano Banana Pro', 'Google', 'image', 't2i', 'fal-ai/nano-banana-pro', 15, 10, ['aspects' => ['1:1', '16:9', '9:16', '4:5', '3:2']], 'Top detail, sharp text'],
     ['nano-banana-3', 'Nano Banana 3', 'Google', 'image', 't2i', 'google/nano-banana-3', 20, 15, ['aspects' => ['1:1', '16:9', '9:16', '4:5', '3:2']], 'Newest Google image model'],
@@ -70,7 +73,10 @@ function model_input(array $m, string $prompt, array $opts): array {
     $p = $m['params']; $in = is_array($p['defaults'] ?? null) ? $p['defaults'] : [];
     $pf = array_key_exists('prompt_field', $p) ? $p['prompt_field'] : 'prompt';
     if ($pf !== '' && $prompt !== '') $in[$pf] = $prompt;
-    if (!empty($opts['aspect']) && !empty($p['aspects']) && in_array($opts['aspect'], $p['aspects'], true)) $in['aspect_ratio'] = $opts['aspect'];
+    if (!empty($opts['aspect']) && !empty($p['aspects']) && in_array($opts['aspect'], $p['aspects'], true)) {
+        if (!empty($p['sizes'][$opts['aspect']])) [$in['width'], $in['height']] = $p['sizes'][$opts['aspect']];
+        else $in['aspect_ratio'] = $opts['aspect'];
+    }
     if (!empty($opts['duration']) && !empty($p['durations']) && in_array((int)$opts['duration'], array_map('intval', $p['durations']), true)) {
         $in['duration'] = ($p['duration_type'] ?? 'string') === 'int' ? (int)$opts['duration'] : (string)(int)$opts['duration'];
     }
