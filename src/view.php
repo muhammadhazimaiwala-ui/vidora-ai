@@ -4,6 +4,12 @@ declare(strict_types=1);
 function logo_svg(int $s = 30): string {
     return '<svg width="' . $s . '" height="' . $s . '" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="9" fill="#14110f"/><path d="M9 10l7 13 7-13" fill="none" stroke="#ff6a3d" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/><circle cx="16" cy="9" r="2" fill="#fff"/></svg>';
 }
+/** Link to a file in public/ with its last-change time, so browsers fetch the new copy after every update. */
+function asset(string $path): string {
+    $path = preg_replace('/\?.*$/', '', $path);
+    $f = dirname(__DIR__) . '/public' . $path;
+    return $path . '?v=' . (is_file($f) ? substr(md5_file($f), 0, 10) : '1');
+}
 function page_head(string $title, string $bodyClass = ''): void {
     $u = current_user(); ?>
 <!DOCTYPE html>
@@ -15,7 +21,7 @@ function page_head(string $title, string $bodyClass = ''): void {
 <meta name="description" content="<?= e(APP_NAME) ?> turns a prompt, a photo or a script into video, images, voiceover and music with the best AI models in one place.">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700;12..96,800&family=Figtree:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="/assets/app.css?v=1">
+<link rel="stylesheet" href="<?= e(asset('/assets/app.css')) ?>">
 <meta name="csrf" content="<?= e(csrf_token()) ?>">
 </head>
 <body class="<?= e($bodyClass) ?>">
@@ -37,7 +43,7 @@ function site_nav(): void { $u = current_user(); ?>
 </header>
 <?php }
 function page_foot(array $scripts = []): void { ?>
-<?php foreach ($scripts as $s): ?><script src="<?= e($s) ?>"></script><?php endforeach; ?>
+<?php foreach ($scripts as $s): ?><script src="<?= e(asset($s)) ?>"></script><?php endforeach; ?>
 </body></html>
 <?php }
 function flash_box(): void { if ($f = flash()): ?><div class="flash flash-<?= e($f['k']) ?>" role="status"><?= e($f['m']) ?></div><?php endif; }
