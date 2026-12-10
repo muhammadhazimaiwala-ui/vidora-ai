@@ -38,7 +38,8 @@ switch ($action) {
         require_login(true);
         json_out(['models' => array_map(fn($m) => ['slug' => $m['slug'], 'name' => $m['name'], 'provider' => $m['provider'], 'kind' => $m['kind'], 'mode' => $m['mode'], 'cost' => $m['cost'], 'note' => $m['note'],
             'aspects' => $m['params']['aspects'] ?? [], 'durations' => $m['params']['durations'] ?? [], 'per_seconds' => $m['params']['per_seconds'] ?? null,
-            'needs_image' => !empty($m['params']['image_field']), 'needs_prompt' => ($m['params']['prompt_field'] ?? 'prompt') !== ''], array_values(array_filter(models_all(true), 'model_ready'))),
+            'needs_image' => !empty($m['params']['image_field']), 'needs_prompt' => ($m['params']['prompt_field'] ?? 'prompt') !== '',
+            'local' => is_local_endpoint($m['endpoint']), 'max_chars' => $m['params']['max_chars'] ?? null], array_values(array_filter(models_all(true), 'model_ready'))),
             'ready' => FAL_KEY !== '' || FAL_MOCK || cf_ready()]);
 
     case 'generate':
@@ -50,7 +51,8 @@ switch ($action) {
         $prompt = trim((string)($body['prompt'] ?? ''));
         $needsPrompt = ($m['params']['prompt_field'] ?? 'prompt') !== '';
         if ($needsPrompt && $prompt === '') json_out(['error' => 'Write a prompt first.'], 400);
-        if (mb_strlen($prompt) > 4000) json_out(['error' => 'Keep the prompt under 4,000 characters.'], 400);
+        $max = (int)($m['params']['max_chars'] ?? 4000);
+        if (mb_strlen($prompt) > $max) json_out(['error' => 'Keep it under ' . number_format($max) . ' characters for this model.'], 400);
         $opts = ['aspect' => (string)($body['aspect'] ?? ''), 'duration' => (int)($body['duration'] ?? 0)];
         if (!empty($m['params']['image_field'])) {
             $img = (string)($body['image'] ?? '');
@@ -69,9 +71,17 @@ switch ($action) {
             $cs = credit_state(fresh_user((int)$u['id']));
             json_out(['error' => "This needs $cost credits and you have {$cs['available']}. Credits refill at midnight.", 'credits' => $cs], 402);
         }
+        if (is_local_endpoint($m['endpoint'])) {
+            // Done in the browser already: the uploaded image is the finished result.
+            $d = data_url_decode($opts['image']);
+            $url = media_store($gid, $d[0], base64_encode($d[1]));
+            $pdo->prepare("UPDATE generations SET status = 'done', output_url = ?, output_local = ?, updated_at = ? WHERE id = ?")->execute([$url, $url, now(), $gid]);
+            $st = $pdo->prepare('SELECT * FROM generations WHERE id = ?'); $st->execute([$gid]);
+            json_out(['generation' => gen_public($st->fetch()), 'credits' => credit_state(fresh_user((int)$u['id']))]);
+        }
         if (is_cf_endpoint($m['endpoint'])) {
-            // Cloudflare answers in the same request: store the image and finish now.
-            $r = cf_run($m['endpoint'], $input);
+            // Cloudflare answers in the same request: store the result and finish now.
+            $r = cf_run($m['endpoint'], $input, !empty($m['params']['multipart']));
             if (!empty($r['error'])) {
                 refund_credits((int)$u['id'], $cost, 'refund_submit', 'gen:' . $gid);
                 $pdo->prepare("UPDATE generations SET status = 'failed', error = ?, updated_at = ? WHERE id = ?")->execute([$r['error'], now(), $gid]);
@@ -162,7 +172,7 @@ switch ($action) {
         require_admin(true); $m = model_get((string)($body['slug'] ?? '')) ?: json_out(['error' => 'Model not found'], 404);
         $endpoint = trim((string)($body['endpoint'] ?? $m['endpoint'])); $cost = max(0, (int)($body['cost'] ?? $m['cost']));
         $params = $body['params'] ?? $m['params']; if (is_string($params)) { $params = json_decode($params, true); if (!is_array($params)) json_out(['error' => 'Params must be valid JSON.'], 400); }
-        if (!preg_match('#^(cf:@)?[a-z0-9._-]+(/[a-z0-9._-]+)+$#i', $endpoint)) json_out(['error' => 'Endpoint should look like owner/app/path (or cf:@cf/owner/model for Cloudflare).'], 400);
+        if (!preg_match('#^((cf:@)?[a-z0-9._-]+(/[a-z0-9._-]+)+|local:[a-z0-9_-]+)$#i', $endpoint)) json_out(['error' => 'Endpoint should look like owner/app/path (or cf:@cf/owner/model for Cloudflare).'], 400);
         db()->prepare('UPDATE models SET endpoint = ?, cost = ?, enabled = ?, params = ? WHERE slug = ?')->execute([$endpoint, $cost, !empty($body['enabled']) ? 1 : 0, json_encode($params), $m['slug']]);
         json_out(['ok' => true]);
 
